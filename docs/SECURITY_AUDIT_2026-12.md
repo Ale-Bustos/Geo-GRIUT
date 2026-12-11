@@ -122,7 +122,8 @@ No usé `npm audit fix --force`: no hizo falta y forzaría cambios mayores. No h
 | Binario compilado (`go version -m`) | ✅ go1.27.5, x/text v0.41.0, x/sync v0.22.0 |
 | OSV sobre las versiones nuevas (x/text 0.41.0, x/sync 0.22.0, stdlib 1.27.5) | ✅ sin avisos conocidos |
 | `docker build` de `backend/` (local, sin publicar) | ✅ La imagen compila y arranca (termina con `falta DATABASE_URL`, que es lo esperado) |
-| Workflow `backend.yml` | Revisado estáticamente. Ejecuta los mismos comandos que corrí localmente; se ejecutará en el PR |
+| Workflow `backend.yml` | ❌ **No se ejecuta**: *«The job was not started because your account is locked due to a billing issue»*. Les pasa a todos los runs desde el 2026-10-31, incluidos los pushes a `master`. Los comandos del workflow (`gofmt`, `go vet`, `go test -race`) los ejecuté localmente con resultado ✅ |
+| Vercel (preview del PR #38) | ✅ Despliegue completado |
 | API de producción (solo `GET /api/salud`) | ✅ responde `ok`, versión `4e3206a` |
 
 **Visor, capas, simbología, teselas, recorridos y búsqueda:** no cambió ningún archivo de `src/`, `public/` ni la configuración de Vite/Vercel, y el bundle de producción es idéntico al de `master`. Por lo tanto, el comportamiento del visor en el navegador no puede haber cambiado. **No hice una prueba manual en navegador**; se puede confirmar en el preview de Vercel del PR.
@@ -131,26 +132,28 @@ No usé `npm audit fix --force`: no hizo falta y forzaría cambios mayores. No h
 
 - **PostGIS / GeoServer:** no tengo credenciales de `DATABASE_URL`, así que no ejecuté la API contra la base real. Las pruebas del backend usan el `Almacen` falso. Los cambios del backend no tocan código, solo versiones de dependencias y del compilador.
 - **`govulncheck`:** no está instalado y no se autorizó instalarlo durante la sesión. Lo reemplacé por consultas directas a OSV, que no hacen análisis de alcanzabilidad; por eso la exposición de GO-2026-6859 queda como «posible».
-- **Workflows de GitHub Actions:** no los ejecuté localmente; correrán en el PR.
+- **GitHub Actions bloqueado por facturación:** ni el CI del backend ni la publicación de imágenes se han ejecutado desde el 2026-10-31.
 
 ## Riesgos pendientes
 
-1. **La API en producción sigue vulnerable hasta que se redespliegue.** Al fusionar en `master`, el workflow publica `ghcr.io/ale-bustos/geo-griut-api:latest` y `:<sha>` con Go 1.27.5, pero el contenedor del TrueNAS hay que actualizarlo aparte. Hoy corre `4e3206a`, más antiguo incluso que la última imagen publicada (`b1719ee`), lo que sugiere que la actualización es manual. Mientras tanto, Cloudflare delante de la API reduce, pero no elimina, el riesgo de GO-2026-6859.
-2. **Las alertas de Dependabot seguirán abiertas** hasta que GitHub vuelva a procesar `package-lock.json`. Al fusionar, el push a `master` modifica el lockfile; eso debería regenerar el grafo y marcar las alertas como `fixed`. Si no ocurre, recomiendo descartarlas como «Vulnerable code is not actually used / inaccurate», citando el commit `70c3a9f` y este informe. **No las descarté**.
-3. **Sin límite de tasa en la API:** posible DoS contra PostGIS mediante teselas fuera de caché o búsquedas masivas.
-4. **CORS `https://*.vercel.app`:** demasiado amplio, aunque sin impacto mientras la API sea pública y sin credenciales.
-5. **Lint local:** `npm run lint` falla en las máquinas que tienen `simbologia_mapa_web/` (problema previo, ajeno a esta rama).
+1. **La API en producción sigue vulnerable hasta que se redespliegue.** Como GitHub Actions está bloqueado por facturación, **fusionar en `master` no publicará la imagen nueva**: hay que resolver el bloqueo, o bien compilar la imagen (`docker build backend/`, que ya usa Go 1.27.5) y subirla a GHCR manualmente, y después actualizar el contenedor del TrueNAS. Hoy corre `4e3206a`, más antiguo incluso que la última imagen publicada (`b1719ee`). Mientras tanto, Cloudflare delante de la API reduce, pero no elimina, el riesgo de GO-2026-6859.
+2. **Sin CI efectivo:** el check `Backend / pruebas` falla sin ejecutarse, así que hoy ningún PR tiene verificación automática.
+3. **Las alertas de Dependabot seguirán abiertas** hasta que GitHub vuelva a procesar `package-lock.json`. Al fusionar, el push a `master` modifica el lockfile; eso debería regenerar el grafo y marcar las alertas como `fixed`. Si no ocurre, recomiendo descartarlas como «Vulnerable code is not actually used / inaccurate», citando el commit `70c3a9f` y este informe. **No las descarté**.
+4. **Sin límite de tasa en la API:** posible DoS contra PostGIS mediante teselas fuera de caché o búsquedas masivas.
+5. **CORS `https://*.vercel.app`:** demasiado amplio, aunque sin impacto mientras la API sea pública y sin credenciales.
+6. **Lint local:** `npm run lint` falla en las máquinas que tienen `simbologia_mapa_web/` (problema previo, ajeno a esta rama).
 
 ## Recomendaciones
 
-1. **Redesplegar la API** con la imagen que publique el merge (o compilarla con Go ≥ 1.27.5) y comprobar que `/api/salud` informe el nuevo SHA.
-2. **Reactivar el grafo de dependencias de Dependabot** (Settings → Code security): confirmar que lista `package-lock.json` y `backend/go.mod`, y habilitar *Dependabot security updates*. Añadir `.github/dependabot.yml` para `npm`, `gomod`, `github-actions` y `docker` con frecuencia mensual y agrupación de dependencias de desarrollo, para evitar ruido.
-3. **Proteger `master`**: exigir PR y el check `Backend / pruebas`, y bloquear force-push. Encaja con el flujo actual de una rama y un PR por bloque.
-4. **Activar secret scanning y push protection** (gratis en repositorios públicos).
-5. **Añadir CI del frontend**: `npm ci`, `npm run typecheck`, `npx vitest run`, `npm run build` y `npm audit --omit=dev --audit-level=high`. Añadir también `govulncheck ./...` (`golang/govulncheck-action`) al workflow del backend.
-6. **Fijar por SHA** las acciones de terceros (`docker/login-action`, `docker/build-push-action`) y, opcionalmente, las imágenes base de Docker por digest, dejando que Dependabot las actualice.
-7. **Limitar la tasa en Cloudflare** (regla WAF o *rate limiting*) sobre `/api/buscar` y `/api/teselas/*`.
-8. **Acotar CORS** a los previews del proyecto (p. ej. `https://geo-griut-*.vercel.app`) mediante `ORIGENES_PERMITIDOS`, sin cambiar el código.
-9. **Restringir el token público de Mapbox** a las URLs `geo-griut.vercel.app`, los previews y `localhost` en el panel de Mapbox, si no lo está ya.
-10. **Cabeceras de seguridad en Vercel** (`X-Content-Type-Options: nosniff`, `Referrer-Policy`, y una CSP que permita Mapbox, GeoServer y la API): probarlas primero en un preview, porque una CSP mal ajustada rompería el mapa base o las teselas.
-11. Añadir `asets/` y `simbologia_mapa_web/` a `ignores` en `eslint.config.js` para que `npm run lint` pase localmente.
+1. **Resolver el bloqueo de facturación de GitHub Actions** (Settings → Billing) para recuperar el CI y la publicación automática de imágenes.
+2. **Redesplegar la API** con una imagen compilada con Go ≥ 1.27.5 (la del workflow tras el merge, o una compilada manualmente) y comprobar que `/api/salud` informe el nuevo SHA.
+3. **Reactivar el grafo de dependencias de Dependabot** (Settings → Code security): confirmar que lista `package-lock.json` y `backend/go.mod`, y habilitar *Dependabot security updates*. Añadir `.github/dependabot.yml` para `npm`, `gomod`, `github-actions` y `docker` con frecuencia mensual y agrupación de dependencias de desarrollo, para evitar ruido.
+4. **Proteger `master`**: exigir PR y el check `Backend / pruebas`, y bloquear force-push. Encaja con el flujo actual de una rama y un PR por bloque.
+5. **Activar secret scanning y push protection** (gratis en repositorios públicos).
+6. **Añadir CI del frontend**: `npm ci`, `npm run typecheck`, `npx vitest run`, `npm run build` y `npm audit --omit=dev --audit-level=high`. Añadir también `govulncheck ./...` (`golang/govulncheck-action`) al workflow del backend.
+7. **Fijar por SHA** las acciones de terceros (`docker/login-action`, `docker/build-push-action`) y, opcionalmente, las imágenes base de Docker por digest, dejando que Dependabot las actualice.
+8. **Limitar la tasa en Cloudflare** (regla WAF o *rate limiting*) sobre `/api/buscar` y `/api/teselas/*`.
+9. **Acotar CORS** a los previews del proyecto (p. ej. `https://geo-griut-*.vercel.app`) mediante `ORIGENES_PERMITIDOS`, sin cambiar el código.
+10. **Restringir el token público de Mapbox** a las URLs `geo-griut.vercel.app`, los previews y `localhost` en el panel de Mapbox, si no lo está ya.
+11. **Cabeceras de seguridad en Vercel** (`X-Content-Type-Options: nosniff`, `Referrer-Policy`, y una CSP que permita Mapbox, GeoServer y la API): probarlas primero en un preview, porque una CSP mal ajustada rompería el mapa base o las teselas.
+12. Añadir `asets/` y `simbologia_mapa_web/` a `ignores` en `eslint.config.js` para que `npm run lint` pase localmente.
