@@ -59,19 +59,22 @@ No cerré ni descarté ninguna alerta (ver «Riesgos pendientes»).
 
 ### C. Dependencias Go y biblioteca estándar
 
-`govulncheck` no está instalado en el entorno (ver «Validación»), así que consulté cada módulo en la base pública OSV (`api.osv.dev`), que es la misma fuente de datos que usa `govulncheck`.
+Primero consulté cada módulo en la base pública OSV (`api.osv.dev`). Después, con autorización expresa, instalé `govulncheck` v1.11.0 desde `golang.org/x/vuln` (base de datos `vuln.go.dev` actualizada el 2026-12-11) y analicé la alcanzabilidad sobre el código de `master` (Go 1.27.3, igual que producción) y sobre esta rama:
 
-| Aviso | CVE | Paquete | Versión → corregida | Exposición real |
-|---|---|---|---|---|
-| GO-2026-6859 | CVE-2026-97054 | net/http (servidor HTTP/1) | Go 1.27.3 → **1.27.5** | **Posible.** La API está publicada en Internet tras Cloudflare Tunnel. El aviso depende de `MaxBytesReader`, que el código de la API no usa; sin `govulncheck` no puedo confirmar ni descartar que sea alcanzable |
-| GO-2026-7037 | CVE-2026-97048 | net/http, mime/multipart (tipos MIME) | → 1.27.5 | Baja: la API no llama a `ParseForm`/`FormValue`; lee `URL.Query()` |
-| GO-2026-7038 | CVE-2026-97050 | encoding/json (decodificación) | → 1.27.5 | Baja: la API solo **codifica** JSON; `pgx` decodifica `jsonb` que viene de la BD propia |
-| GO-2026-7039 | CVE-2026-97049 | mime/multipart | → 1.27.5 | Muy baja: no hay endpoints que reciban formularios |
-| GO-2026-7049 | CVE-2026-97053 | net/http (cliente con proxy HTTPS) | → 1.27.5 | Nula: la API no hace peticiones HTTP salientes |
-| GO-2026-7051 | CVE-2026-97044 | net/http, x/net/idna (cliente) | → 1.27.5 | Nula: ídem |
-| GO-2026-7052 | CVE-2026-97047 | net/http/httputil (ReverseProxy, trailers HTTP/2) | → 1.27.5 | Nula: la API no usa `ReverseProxy` |
-| GO-2026-5970 | CVE-2026-56852 | golang.org/x/text/unicode/norm | v0.29.0 → **v0.41.0** | Baja: alcanzable vía `pgx` (SASLprep de SCRAM), pero la entrada es la contraseña de la BD y no datos de visitantes |
-| GO-2026-6629 | CVE-2026-56851 | golang.org/x/text/secure/precis | v0.29.0 → **v0.41.0** | Baja: ídem |
+- **`master`:** *«Your code is affected by 5 vulnerabilities»*, más 4 en paquetes importados pero **no alcanzables** (GO-2026-7037, 7039, 7049 y 7051).
+- **Rama (Go 1.27.5, x/text v0.41.0):** *«No vulnerabilities found.»*
+
+| Aviso | CVE | Paquete | Versión → corregida | Alcanzable en `master` (govulncheck) | Exposición real |
+|---|---|---|---|---|---|
+| GO-2026-6859 | CVE-2026-97054 | net/http (servidor HTTP/1) | Go 1.27.3 → **1.27.5** (corregido desde 1.27.4) | **Sí**: `ejecutar` → `http.Server.ListenAndServe`; `respuestaRegistrada.WriteHeader` → `http.response.WriteHeader` | **Real.** Caída del servidor HTTP/1, que está publicado en Internet tras Cloudflare Tunnel (cloudflared reenvía al origen por HTTP/1.1). Es la exposición más relevante |
+| GO-2026-7052 | CVE-2026-97047 | net/http (trailers HTTP/2) | → 1.27.5 | Sí, de forma estática: `ListenAndServe` → `http2.Server.ServeConn` | Baja: el vector descrito es `ReverseProxy`, que la API no usa, y el servidor escucha HTTP sin TLS (sin HTTP/2 hacia el origen) |
+| GO-2026-7038 | CVE-2026-97050 | encoding/json (decodificación) | → 1.27.5 | Sí: `Postgres.Elemento` → `pgx` `Scan` → `json.Unmarshal` | Baja: solo decodifica `jsonb` de la BD propia, no datos de visitantes |
+| GO-2026-5970 | CVE-2026-56852 | golang.org/x/text/unicode/norm | v0.29.0 → **v0.41.0** | Sí: `NuevoPostgres` → `pgxpool.New` → `norm.Form.*` | Baja: solo procesa la configuración de conexión y la contraseña de la BD (SASLprep de SCRAM) |
+| GO-2026-6629 | CVE-2026-56851 | golang.org/x/text/secure/precis | v0.29.0 → **v0.41.0** | Sí: `NuevoPostgres` → `pgxpool.New` → `precis.Profile.String` | Baja: ídem |
+| GO-2026-7037 | CVE-2026-97048 | net/http, mime/multipart (tipos MIME) | → 1.27.5 | No | Nula |
+| GO-2026-7039 | CVE-2026-97049 | mime/multipart | → 1.27.5 | No | Nula |
+| GO-2026-7049 | CVE-2026-97053 | net/http (cliente con proxy HTTPS) | → 1.27.5 | No | Nula |
+| GO-2026-7051 | CVE-2026-97044 | net/http, x/net/idna (cliente) | → 1.27.5 | No | Nula |
 
 La imagen que corre en producción reporta `version: 4e3206a`, un commit del 2026-10-31. Se compiló con `golang:1.27-alpine` **antes** de que existiera Go 1.27.4 (2026-11-02), por lo que **los 7 avisos de la stdlib están presentes hoy en producción**. Los módulos `pgx/v5 v5.11.0`, `puddle/v2`, `pgpassfile`, `pgservicefile` y `x/sync` no tienen avisos conocidos.
 
@@ -122,31 +125,31 @@ No usé `npm audit fix --force`: no hizo falta y forzaría cambios mayores. No h
 | Binario compilado (`go version -m`) | ✅ go1.27.5, x/text v0.41.0, x/sync v0.22.0 |
 | OSV sobre las versiones nuevas (x/text 0.41.0, x/sync 0.22.0, stdlib 1.27.5) | ✅ sin avisos conocidos |
 | `docker build` de `backend/` (local, sin publicar) | ✅ La imagen compila y arranca (termina con `falta DATABASE_URL`, que es lo esperado) |
-| Workflow `backend.yml` | ❌ **No se ejecuta**: *«The job was not started because your account is locked due to a billing issue»*. Les pasa a todos los runs desde el 2026-10-31, incluidos los pushes a `master`. Los comandos del workflow (`gofmt`, `go vet`, `go test -race`) los ejecuté localmente con resultado ✅ |
-| Vercel (preview del PR #38) | ✅ Despliegue completado |
+| `govulncheck ./...` (v1.11.0, DB 2026-12-11) en la rama | ✅ *No vulnerabilities found* (en `master`: 5 alcanzables, ver sección C) |
+| Workflow `backend.yml` en el PR | ✅ Tras resolver la facturación (2026-12-12), reejecuté el job: `pruebas` pasa (formato, `go vet`, `go test -race`) con **Go 1.27.5**, tomado de la directiva `toolchain`. Antes, todos los runs desde el 2026-10-31 fallaban sin ejecutarse por el bloqueo de facturación |
+| Vercel (preview del PR #38) | ✅ Despliegue completado. El preview está protegido por Vercel Authentication (SSO), por lo que no pude abrirlo con un navegador automatizado sin sesión |
+| Visor en Chromium headless (Playwright 1.47) sobre el mismo `dist/`, servido con `vite preview` | ✅ Escritorio (1366×800) y móvil (360×780): mapa base de Mapbox, teselas de GeoServer (`prov_conce`), GeoJSON de toponimia y de las tres pinturas (todo 200), brújula, tutorial y selector de capas visibles, sin errores de JavaScript. Únicos errores de consola: CORS de `/api/salud` desde `http://localhost:4173` (esperado: ese origen no está permitido y el buscador se oculta) y 2 respuestas 404 de teselas `terrain-rgb` de Mapbox (preexistentes: el bundle es idéntico al de `master`) |
 | API de producción (solo `GET /api/salud`) | ✅ responde `ok`, versión `4e3206a` |
 
-**Visor, capas, simbología, teselas, recorridos y búsqueda:** no cambió ningún archivo de `src/`, `public/` ni la configuración de Vite/Vercel, y el bundle de producción es idéntico al de `master`. Por lo tanto, el comportamiento del visor en el navegador no puede haber cambiado. **No hice una prueba manual en navegador**; se puede confirmar en el preview de Vercel del PR.
+**Visor, capas, simbología, teselas, recorridos y búsqueda:** no cambió ningún archivo de `src/`, `public/` ni la configuración de Vite/Vercel, y el bundle de producción es idéntico al de `master`. La carga en Chromium headless lo confirma.
 
 **Limitaciones (no simuladas):**
 
-- **PostGIS / GeoServer:** no tengo credenciales de `DATABASE_URL`, así que no ejecuté la API contra la base real. Las pruebas del backend usan el `Almacen` falso. Los cambios del backend no tocan código, solo versiones de dependencias y del compilador.
-- **`govulncheck`:** no está instalado y no se autorizó instalarlo durante la sesión. Lo reemplacé por consultas directas a OSV, que no hacen análisis de alcanzabilidad; por eso la exposición de GO-2026-6859 queda como «posible».
-- **GitHub Actions bloqueado por facturación:** ni el CI del backend ni la publicación de imágenes se han ejecutado desde el 2026-10-31.
+- **PostGIS:** no tengo credenciales de `DATABASE_URL`, así que no ejecuté la imagen nueva contra la base real. Las pruebas del backend usan el `Almacen` falso, y los cambios del backend no tocan código, solo versiones de dependencias y del compilador. La validación contra PostGIS queda como paso del despliegue en TrueNAS.
+- **Búsqueda contra la API desde el navegador:** no se puede probar desde `localhost`, porque CORS lo impide correctamente, ni en el preview protegido.
 
 ## Riesgos pendientes
 
-1. **La API en producción sigue vulnerable hasta que se redespliegue.** Como GitHub Actions está bloqueado por facturación, **fusionar en `master` no publicará la imagen nueva**: hay que resolver el bloqueo, o bien compilar la imagen (`docker build backend/`, que ya usa Go 1.27.5) y subirla a GHCR manualmente, y después actualizar el contenedor del TrueNAS. Hoy corre `4e3206a`, más antiguo incluso que la última imagen publicada (`b1719ee`). Mientras tanto, Cloudflare delante de la API reduce, pero no elimina, el riesgo de GO-2026-6859.
-2. **Sin CI efectivo:** el check `Backend / pruebas` falla sin ejecutarse, así que hoy ningún PR tiene verificación automática.
-3. **Las alertas de Dependabot seguirán abiertas** hasta que GitHub vuelva a procesar `package-lock.json`. Al fusionar, el push a `master` modifica el lockfile; eso debería regenerar el grafo y marcar las alertas como `fixed`. Si no ocurre, recomiendo descartarlas como «Vulnerable code is not actually used / inaccurate», citando el commit `70c3a9f` y este informe. **No las descarté**.
-4. **Sin límite de tasa en la API:** posible DoS contra PostGIS mediante teselas fuera de caché o búsquedas masivas.
-5. **CORS `https://*.vercel.app`:** demasiado amplio, aunque sin impacto mientras la API sea pública y sin credenciales.
-6. **Lint local:** `npm run lint` falla en las máquinas que tienen `simbologia_mapa_web/` (problema previo, ajeno a esta rama).
+1. **La API en producción sigue vulnerable hasta que se actualice el contenedor del TrueNAS.** Hoy corre `4e3206a`, compilada con Go ≤ 1.27.3, con GO-2026-6859 alcanzable. Mientras tanto, Cloudflare delante de la API reduce, pero no elimina, el riesgo.
+2. **Las alertas de Dependabot seguirán abiertas** hasta que GitHub vuelva a procesar `package-lock.json`. Al fusionar, el push a `master` modifica el lockfile; eso debería regenerar el grafo y marcar las alertas como `fixed`. Si no ocurre, recomiendo descartarlas como «Vulnerable code is not actually used / inaccurate», citando el commit `70c3a9f` y este informe. **No las descarté**.
+3. **Sin límite de tasa en la API:** posible DoS contra PostGIS mediante teselas fuera de caché o búsquedas masivas.
+4. **CORS `https://*.vercel.app`:** demasiado amplio, aunque sin impacto mientras la API sea pública y sin credenciales.
+5. **Lint local:** `npm run lint` falla en las máquinas que tienen `simbologia_mapa_web/` (problema previo, ajeno a esta rama).
 
 ## Recomendaciones
 
-1. **Resolver el bloqueo de facturación de GitHub Actions** (Settings → Billing) para recuperar el CI y la publicación automática de imágenes.
-2. **Redesplegar la API** con una imagen compilada con Go ≥ 1.27.5 (la del workflow tras el merge, o una compilada manualmente) y comprobar que `/api/salud` informe el nuevo SHA.
+1. ~~Resolver el bloqueo de facturación de GitHub Actions~~ — resuelto el 2026-12-12; el CI vuelve a ejecutarse.
+2. **Redesplegar la API** con la imagen publicada tras el merge (Go 1.27.5) y comprobar que `/api/salud` informe el nuevo SHA.
 3. **Reactivar el grafo de dependencias de Dependabot** (Settings → Code security): confirmar que lista `package-lock.json` y `backend/go.mod`, y habilitar *Dependabot security updates*. Añadir `.github/dependabot.yml` para `npm`, `gomod`, `github-actions` y `docker` con frecuencia mensual y agrupación de dependencias de desarrollo, para evitar ruido.
 4. **Proteger `master`**: exigir PR y el check `Backend / pruebas`, y bloquear force-push. Encaja con el flujo actual de una rama y un PR por bloque.
 5. **Activar secret scanning y push protection** (gratis en repositorios públicos).
