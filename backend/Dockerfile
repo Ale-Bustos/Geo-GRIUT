@@ -1,5 +1,6 @@
 # Imagen del backend de Geo-GRIUT: binario estático de Go sobre distroless (sin shell)
-FROM golang:1.27-alpine AS compilar
+# 1.27.5 como mínimo: corrige vulnerabilidades de net/http, encoding/json y mime/multipart
+FROM golang:1.27.5-alpine AS compilar
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
