@@ -6,7 +6,7 @@
 
 ## Resumen ejecutivo
 
-**Las 26 alertas abiertas de Dependabot, incluidas las 9 notificadas (websocket-driver, node-forge, http-proxy-middleware), corresponden a un `package-lock.json` que ya no existe.** Sus versiones (`websocket-driver 0.7.4`, `node-forge 1.3.1`, `http-proxy-middleware 2.0.6`, `ws 7.5.10/8.18.0`, `terser 5.31.1`, `glob 7.2.3`) coinciden exactamente con el lockfile de la era create-react-app (`react-scripts 5.0.1` → `webpack-dev-server 4.15.2`), eliminado en `70c3a9f` (migración a Vite, 2026-10-28). El lockfile actual de `master` no contiene ninguno de esos paquetes. El grafo de dependencias de GitHub tiene hoy **0 manifiestos** (`dependencyGraphManifests.totalCount = 0`), así que Dependabot evaluó los avisos nuevos contra una instantánea obsoleta. Además, esos paquetes solo existían en el servidor de desarrollo de webpack: nunca formaron parte del bundle estático que sirve Vercel.
+**Las 28 alertas abiertas de Dependabot (26 en la auditoría inicial y 2 abiertas el 2026-12-12), incluidas las 9 notificadas (websocket-driver, node-forge, http-proxy-middleware), corresponden a un `package-lock.json` que ya no existe.** Sus versiones (`websocket-driver 0.7.4`, `node-forge 1.3.1`, `http-proxy-middleware 2.0.6`, `ws 7.5.10/8.18.0`, `terser 5.31.1`, `glob 7.2.3`) coinciden exactamente con el lockfile de la era create-react-app (`react-scripts 5.0.1` → `webpack-dev-server 4.15.2`), eliminado en `70c3a9f` (migración a Vite, 2026-10-28). El lockfile actual de `master` no contiene ninguno de esos paquetes. El grafo de dependencias de GitHub tiene hoy **0 manifiestos** (`dependencyGraphManifests.totalCount = 0`), así que Dependabot evaluó los avisos nuevos contra una instantánea obsoleta. Además, esos paquetes solo existían en el servidor de desarrollo de webpack: nunca formaron parte del bundle estático que sirve Vercel.
 
 En cambio, la auditoría del código actual encontró **14 avisos reales**, que quedan corregidos en esta rama:
 
@@ -24,7 +24,7 @@ En cambio, la auditoría del código actual encontró **14 avisos reales**, que 
 
 ## Vulnerabilidades
 
-### A. Alertas de Dependabot (26 abiertas): instantánea obsoleta
+### A. Alertas de Dependabot (28 abiertas): instantánea obsoleta
 
 Todas tienen `manifest_path: package-lock.json`, `relationship: transitive` y fecha de creación 2026-12-09/11. Dependabot las clasifica como `scope: runtime` porque la instantánea no distinguía dependencias de desarrollo; en realidad, todas venían de `react-scripts`, que era una dependencia de desarrollo/compilación.
 
@@ -47,6 +47,10 @@ Todas tienen `manifest_path: package-lock.json`, `relationship: transitive` y fe
 | 25 | CVE-2026-144291 | glob 7.2.3 | Media | No | Ninguna | Ya no aplica |
 | 26 | CVE-2026-137197 | cross-spawn 7.0.3 | Alta | **Sí** (7.0.6, otra ruta: ESLint) | Ver sección B | **Corregido** (7.1.2) |
 | 19 | CVE-2026-140006 | minimatch (CRA) | Media | **Sí** (10.2.6, ESLint) | Ver sección B | **Corregido** (11.0.12) |
+| 27 | CVE-2026-118773 | glob 10.4.4 (vía `sucrase`, CRA) | Media | No | Ninguna | Ya no aplica |
+| 28 | CVE-2026-76844 | webpack-dev-middleware 5.3.4 | Alta | No | Ninguna. Solo en el servidor de desarrollo de webpack | Ya no aplica |
+
+Las alertas 27 y 28 se abrieron el 2026-12-12, después de la auditoría inicial. Son avisos nuevos evaluados contra la misma instantánea obsoleta: las versiones afectadas solo existían en el lockfile anterior a `70c3a9f`, y el lockfile actual no contiene `glob` ni `webpack-dev-middleware`. Esto confirma que, mientras el grafo de dependencias siga desactivado, cada aviso nuevo de esas dependencias abrirá otra alerta falsa.
 
 No cerré ni descarté ninguna alerta (ver «Riesgos pendientes»).
 
@@ -174,7 +178,7 @@ El primer intento del job `imagen` compiló la imagen, pero falló al subirla (`
 
 ## Riesgos pendientes
 
-1. **Las 26 alertas de Dependabot siguen abiertas.** El merge no las cerró porque el **grafo de dependencias del repositorio está desactivado**: la API de SBOM devuelve 404 y `dependencyGraphManifests` da 0. Hay que activarlo (Settings → Code security). Después, las alertas deberían pasar a `fixed` solas. Si alguna queda abierta, se puede descartar como «Vulnerable code is not actually used», citando `70c3a9f` y este informe. **No se descartó ninguna.**
+1. **Las 28 alertas de Dependabot siguen abiertas.** El merge no las cerró porque el **grafo de dependencias del repositorio está desactivado**: la API de SBOM devuelve 404 y `dependencyGraphManifests` da 0. Hay que activarlo (Settings → Code security). Después, las alertas deberían pasar a `fixed` solas. Si alguna queda abierta, se puede descartar como «Vulnerable code is not actually used», citando `70c3a9f` y este informe. **No se descartó ninguna.**
 2. **Cada actualización de la API reinicia toda la aplicación** en el servidor (≈ 10–22 s de corte medido). Se está evaluando desacoplar la API en una aplicación propia.
 3. **Sin límite de tasa en la API:** posible DoS contra PostGIS mediante teselas fuera de caché o búsquedas masivas.
 4. **CORS `https://*.vercel.app`:** demasiado amplio, aunque sin impacto mientras la API sea pública y sin credenciales.
