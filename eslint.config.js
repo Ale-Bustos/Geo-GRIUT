@@ -4,7 +4,8 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist'] },
+  // asets/, simbologia_mapa_web/ y arte/ son material de trabajo local (no versionado)
+  { ignores: ['dist', 'coverage', 'asets', 'simbologia_mapa_web', 'arte'] },
   js.configs.recommended,
   tseslint.configs.recommended,
   reactHooks.configs.flat.recommended,

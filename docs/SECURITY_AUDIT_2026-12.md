@@ -1,7 +1,7 @@
 # Auditoría de seguridad — Geo-GRIUT (diciembre 2026)
 
-- **Fecha:** 2026-12-11
-- **Rama:** `security/dependabot-remediation-2026-12` (desde `master` @ `c404a9f`)
+- **Fecha:** 2026-12-11. **Actualizado el 2026-12-12** con la publicación de la imagen, el despliegue en producción y el PR de seguridad permanente
+- **Ramas:** `security/dependabot-remediation-2026-12` (PR #38, fusionado en `4e1a35c`) y `security/seguridad-permanente`
 - **Alcance:** frontend (React + Vite + OpenLayers), API Go (`backend/`), Dockerfile, GitHub Actions, configuración de Vercel, gestión de secretos y alertas de Dependabot.
 
 ## Resumen ejecutivo
@@ -13,7 +13,7 @@ En cambio, la auditoría del código actual encontró **14 avisos reales**, que 
 | Ámbito | Avisos | Exposición | Estado |
 |---|---|---|---|
 | npm (`cross-spawn`, `minimatch`, vía ESLint) | 5 | Solo desarrollo; nunca en producción | Corregido |
-| Go stdlib 1.27.3/1.27.4 (`net/http`, `encoding/json`, `mime/multipart`) | 7 | **La API en producción está compilada con Go ≤ 1.27.3** | Corregido en código; **requiere redesplegar la imagen** |
+| Go stdlib 1.27.3/1.27.4 (`net/http`, `encoding/json`, `mime/multipart`) | 7 | La API en producción estaba compilada con Go 1.27.3 | **Corregido y desplegado** (2026-12-12) |
 | `golang.org/x/text` v0.29.0 (vía `pgx`) | 2 | Baja: solo procesa la contraseña propia de la BD (SASLprep/SCRAM) | Corregido |
 
 | | Antes | Después |
@@ -138,25 +138,70 @@ No usé `npm audit fix --force`: no hizo falta y forzaría cambios mayores. No h
 - **PostGIS:** no tengo credenciales de `DATABASE_URL`, así que no ejecuté la imagen nueva contra la base real. Las pruebas del backend usan el `Almacen` falso, y los cambios del backend no tocan código, solo versiones de dependencias y del compilador. La validación contra PostGIS queda como paso del despliegue en TrueNAS.
 - **Búsqueda contra la API desde el navegador:** no se puede probar desde `localhost`, porque CORS lo impide correctamente, ni en el preview protegido.
 
+## Publicación y despliegue (2026-12-12)
+
+### Imagen
+
+| | |
+|---|---|
+| Commit | `4e1a35ca99a1dc12ed01165f4b814d072f3cd02d` (merge del PR #38) |
+| Etiquetas en GHCR | `latest`, `4e1a35ca99a1dc12ed01165f4b814d072f3cd02d` |
+| Digest | `sha256:df498e95965de74f701c0805b0ffab6851f14a7598bed9e2d4ba427490ec7f88` |
+| Binario (`go version -m`) | go1.27.5, `golang.org/x/text` v0.41.0, `golang.org/x/sync` v0.22.0, SHA del commit incrustado |
+| `govulncheck -mode=binary` | ✅ *No vulnerabilities found* (la imagen anterior, `4e3206a`: 9 vulnerabilidades, go1.27.3 / x/text v0.29.0) |
+| Usuario / base | `nonroot`, `distroless/static` |
+
+El primer intento del job `imagen` compiló la imagen, pero falló al subirla (`denied: permission_denied: write_package`). El paquete de GHCR se había creado con subidas manuales y no estaba vinculado al repositorio. Tras darle al repositorio acceso de escritura en *Manage Actions access* del paquete, el reintento publicó la imagen correctamente.
+
+### Despliegue
+
+- **Configuración:** la imagen del servicio de la API quedó **fijada por digest** (antes usaba `:latest` con `pull_policy: always`). Una comparación de configuraciones confirmó que ese era el único cambio. Antes de aplicarlo se guardó en el servidor un respaldo íntegro de la configuración, con permisos 600.
+- **La plataforma reinicia toda la aplicación al actualizar.** El orquestador del servidor (TrueNAS SCALE 25.10) aplica cualquier cambio de configuración con `compose down` seguido de `up --force-recreate` de **todo** el proyecto. Por eso también se reiniciaron PostGIS, GeoServer, Martin y el conector de Cloudflare. Todos los datos están en montajes persistentes y ninguna otra imagen cambió.
+- **Indisponibilidad medida** (sondeo cada 1–2 s):
+  - API pública: **≈ 10 s**
+  - GeoServer: **≈ 22 s**
+- **Validación posterior:** `/api/salud` informa `4e1a35ca99a1…`. Las 14 comprobaciones funcionales pasan, tanto por la red local como por el dominio público:
+  - salud y conexión con PostGIS;
+  - búsqueda y su validación;
+  - ficha y su caso 404;
+  - lugares relacionados (antes 404: el endpoint del PR #32 no se había desplegado nunca);
+  - población por comuna;
+  - teselas MVT, ETag/304 y lista blanca de capas;
+  - CORS.
+- **Prueba en navegador:** en Chromium headless, el sitio de producción muestra la ficha con «Lugares relacionados» y el buscador devuelve resultados, sin errores de JavaScript. Las teselas de GeoServer responden 200 por el dominio público.
+- **Monitorización:** más de 8 minutos con **0 fallos** después de estabilizarse. Los logs de la API tienen más de 800 entradas, todas `INFO`, sin errores ni pánicos. Los 5 contenedores siguen activos y no volvieron a reiniciarse.
+- **Rollback:** preparado (imagen anterior fijada por digest, disponible en GHCR y en el servidor), pero no fue necesario.
+
 ## Riesgos pendientes
 
-1. **La API en producción sigue vulnerable hasta que se actualice el contenedor del TrueNAS.** Hoy corre `4e3206a`, compilada con Go ≤ 1.27.3, con GO-2026-6859 alcanzable. Mientras tanto, Cloudflare delante de la API reduce, pero no elimina, el riesgo.
-2. **Las alertas de Dependabot seguirán abiertas** hasta que GitHub vuelva a procesar `package-lock.json`. Al fusionar, el push a `master` modifica el lockfile; eso debería regenerar el grafo y marcar las alertas como `fixed`. Si no ocurre, recomiendo descartarlas como «Vulnerable code is not actually used / inaccurate», citando el commit `70c3a9f` y este informe. **No las descarté**.
+1. **Las 26 alertas de Dependabot siguen abiertas.** El merge no las cerró porque el **grafo de dependencias del repositorio está desactivado**: la API de SBOM devuelve 404 y `dependencyGraphManifests` da 0. Hay que activarlo (Settings → Code security). Después, las alertas deberían pasar a `fixed` solas. Si alguna queda abierta, se puede descartar como «Vulnerable code is not actually used», citando `70c3a9f` y este informe. **No se descartó ninguna.**
+2. **Cada actualización de la API reinicia toda la aplicación** en el servidor (≈ 10–22 s de corte medido). Se está evaluando desacoplar la API en una aplicación propia.
 3. **Sin límite de tasa en la API:** posible DoS contra PostGIS mediante teselas fuera de caché o búsquedas masivas.
 4. **CORS `https://*.vercel.app`:** demasiado amplio, aunque sin impacto mientras la API sea pública y sin credenciales.
-5. **Lint local:** `npm run lint` falla en las máquinas que tienen `simbologia_mapa_web/` (problema previo, ajeno a esta rama).
+5. **`master` sin protección de rama**, y el escaneo de secretos desactivado.
 
 ## Recomendaciones
 
 1. ~~Resolver el bloqueo de facturación de GitHub Actions~~ — resuelto el 2026-12-12; el CI vuelve a ejecutarse.
-2. **Redesplegar la API** con la imagen publicada tras el merge (Go 1.27.5) y comprobar que `/api/salud` informe el nuevo SHA.
-3. **Reactivar el grafo de dependencias de Dependabot** (Settings → Code security): confirmar que lista `package-lock.json` y `backend/go.mod`, y habilitar *Dependabot security updates*. Añadir `.github/dependabot.yml` para `npm`, `gomod`, `github-actions` y `docker` con frecuencia mensual y agrupación de dependencias de desarrollo, para evitar ruido.
-4. **Proteger `master`**: exigir PR y el check `Backend / pruebas`, y bloquear force-push. Encaja con el flujo actual de una rama y un PR por bloque.
+2. ~~Redesplegar la API~~ — desplegada el 2026-12-12 (ver «Publicación y despliegue»).
+3. **Activar el grafo de dependencias**, *Dependabot alerts* y *Dependabot security updates* (Settings → Code security). El archivo `.github/dependabot.yml` lo añade el PR de seguridad permanente: npm, Go, Docker y Actions, mensual y agrupado.
+4. **Proteger `master`**: exigir PR, los checks `Backend / pruebas` y `Frontend / verificacion`, y bloquear force-push y borrado. Encaja con el flujo actual de una rama y un PR por bloque.
 5. **Activar secret scanning y push protection** (gratis en repositorios públicos).
-6. **Añadir CI del frontend**: `npm ci`, `npm run typecheck`, `npx vitest run`, `npm run build` y `npm audit --omit=dev --audit-level=high`. Añadir también `govulncheck ./...` (`golang/govulncheck-action`) al workflow del backend.
-7. **Fijar por SHA** las acciones de terceros (`docker/login-action`, `docker/build-push-action`) y, opcionalmente, las imágenes base de Docker por digest, dejando que Dependabot las actualice.
+6. ~~CI del frontend y `govulncheck` en el backend~~ — añadidos en el PR de seguridad permanente.
+7. ~~Fijar por SHA las acciones~~ — hecho en el PR de seguridad permanente, que además aplica `persist-credentials: false`. Las imágenes base de Docker siguen por etiqueta y Dependabot las mantiene al día.
 8. **Limitar la tasa en Cloudflare** (regla WAF o *rate limiting*) sobre `/api/buscar` y `/api/teselas/*`.
 9. **Acotar CORS** a los previews del proyecto (p. ej. `https://geo-griut-*.vercel.app`) mediante `ORIGENES_PERMITIDOS`, sin cambiar el código.
 10. **Restringir el token público de Mapbox** a las URLs `geo-griut.vercel.app`, los previews y `localhost` en el panel de Mapbox, si no lo está ya.
 11. **Cabeceras de seguridad en Vercel** (`X-Content-Type-Options: nosniff`, `Referrer-Policy`, y una CSP que permita Mapbox, GeoServer y la API): probarlas primero en un preview, porque una CSP mal ajustada rompería el mapa base o las teselas.
-12. Añadir `asets/` y `simbologia_mapa_web/` a `ignores` en `eslint.config.js` para que `npm run lint` pase localmente.
+12. ~~Exclusiones de ESLint~~ — hecho en el PR de seguridad permanente: `npm run lint` pasa localmente.
+
+## PR de seguridad permanente (rama `security/seguridad-permanente`)
+
+| Archivo | Cambio |
+|---|---|
+| `.github/dependabot.yml` | npm, Go (`/backend`), Docker (`/backend`) y GitHub Actions, con frecuencia mensual. **Agrupado** para limitar el número de PR: npm en «desarrollo», «ejecución» (menores y parches) y «mayores»; Go, Docker y Actions en un grupo cada uno; las actualizaciones de seguridad en su propio grupo «seguridad». `cooldown` de 14 días (solo versiones con dos semanas publicadas, salvo en Docker, para recibir pronto los parches de Go). React 19 queda fuera: es una migración aparte |
+| `.github/workflows/frontend.yml` (nuevo) | `npm ci`, lint, typecheck, vitest, build, `npm audit --omit=dev --audit-level=high` (bloqueante) y auditoría completa solo como aviso. Node tomado de `engines` (22.x), igual que Vercel |
+| `.github/workflows/backend.yml` | `govulncheck` v1.11.0 en el job `pruebas` (falla solo con vulnerabilidades alcanzables), ejecución semanal programada y `timeout-minutes` |
+| Ambos workflows | Acciones **fijadas por SHA** con la versión en un comentario; `permissions: contents: read` a nivel global; `packages: write` solo en el job `imagen`; `persist-credentials: false` en `checkout` |
+| `eslint.config.js` | Ignora `asets/`, `simbologia_mapa_web/`, `arte/` y `coverage/`, que son material local no versionado |
+| `backend/README.md` | La IP privada del ejemplo de `DATABASE_URL` se sustituye por un marcador. La IP sigue en el historial de git; es una dirección privada no enrutable, así que el riesgo es bajo |

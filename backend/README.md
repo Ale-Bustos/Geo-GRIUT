@@ -26,7 +26,7 @@ API HTTP sobre el PostGIS de GRIUT (esquema `griut`). Corre en el TrueNAS, junto
 ```sh
 cd backend
 go test ./...
-DATABASE_URL='postgres://gis_reader:…@192.168.100.6:5432/gis' go run ./cmd/api
+DATABASE_URL='postgres://gis_reader:…@<servidor-postgis>:5432/gis' go run ./cmd/api
 ```
 
 Con el backend corriendo en el puerto 8081, `npm run dev` reenvía `/api` a él (ver `vite.config.ts`). Sin backend, el buscador del mapa no aparece y el resto funciona igual.
