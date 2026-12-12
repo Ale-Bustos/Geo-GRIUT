@@ -1,12 +1,16 @@
-# Backend en Go: pruebas en cada PR y, en master, imagen publicada en GitHub Container Registry
+# Backend en Go: pruebas y govulncheck en cada PR y cada semana; en master, imagen publicada en GitHub Container Registry.
+# Los PR no llevan filtro de rutas: el check `pruebas` es obligatorio en master y debe aparecer en todos
+# (un check requerido que no se ejecuta deja el PR bloqueado en «Expected»). Cuesta ≈ 1–2 min.
+# El push a master sí filtra por rutas, para publicar la imagen solo cuando cambia el backend.
 name: Backend
 
 on:
   pull_request:
-    paths: ['backend/**', '.github/workflows/backend.yml']
   push:
     branches: [master]
     paths: ['backend/**', '.github/workflows/backend.yml']
+  schedule:
+    - cron: '17 9 * * 1' # lunes: detecta avisos nuevos de Go aunque no haya cambios
 
 permissions:
   contents: read
@@ -14,12 +18,15 @@ permissions:
 jobs:
   pruebas:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
@@ -27,22 +34,27 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
       - run: go test -race ./...
+      - name: govulncheck (falla solo con vulnerabilidades alcanzables)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   imagen:
     if: github.event_name == 'push'
     needs: pruebas
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: backend
           push: true

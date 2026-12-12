@@ -1,0 +1,63 @@
+# Dependabot: actualizaciones agrupadas (un PR por ecosistema y tipo) para no llenar el repositorio de PR.
+# Las alertas de seguridad abren PR aparte en cuanto se publica un aviso (grupo «seguridad»),
+# siempre que «Dependabot security updates» esté activado en Settings → Code security.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 14 # versiones con al menos dos semanas publicadas
+    open-pull-requests-limit: 5
+    groups:
+      seguridad:
+        applies-to: security-updates
+        patterns: ['*']
+      desarrollo:
+        dependency-type: development
+        update-types: [minor, patch]
+      ejecucion:
+        dependency-type: production
+        update-types: [minor, patch]
+      mayores:
+        update-types: [major]
+    ignore:
+      # React 19 es una migración aparte (tipos, APIs); se hará en su propio bloque de trabajo
+      - dependency-name: react
+        update-types: [version-update:semver-major]
+      - dependency-name: react-dom
+        update-types: [version-update:semver-major]
+      - dependency-name: '@types/react*'
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 14
+    groups:
+      seguridad:
+        applies-to: security-updates
+        patterns: ['*']
+      go:
+        patterns: ['*']
+
+  - package-ecosystem: docker
+    directory: /backend
+    schedule:
+      interval: monthly
+    groups:
+      imagenes:
+        patterns: ['*']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 14
+    groups:
+      acciones:
+        patterns: ['*']
