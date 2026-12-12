@@ -1,9 +1,11 @@
-# Backend en Go: pruebas y govulncheck en cada PR y cada semana; en master, imagen publicada en GitHub Container Registry
+# Backend en Go: pruebas y govulncheck en cada PR y cada semana; en master, imagen publicada en GitHub Container Registry.
+# Los PR no llevan filtro de rutas: el check `pruebas` es obligatorio en master y debe aparecer en todos
+# (un check requerido que no se ejecuta deja el PR bloqueado en «Expected»). Cuesta ≈ 1–2 min.
+# El push a master sí filtra por rutas, para publicar la imagen solo cuando cambia el backend.
 name: Backend
 
 on:
   pull_request:
-    paths: ['backend/**', '.github/workflows/backend.yml']
   push:
     branches: [master]
     paths: ['backend/**', '.github/workflows/backend.yml']

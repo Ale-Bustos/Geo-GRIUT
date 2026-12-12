@@ -169,7 +169,7 @@ El primer intento del job `imagen` compiló la imagen, pero falló al subirla (`
   - teselas MVT, ETag/304 y lista blanca de capas;
   - CORS.
 - **Prueba en navegador:** en Chromium headless, el sitio de producción muestra la ficha con «Lugares relacionados» y el buscador devuelve resultados, sin errores de JavaScript. Las teselas de GeoServer responden 200 por el dominio público.
-- **Monitorización:** más de 8 minutos con **0 fallos** después de estabilizarse. Los logs de la API tienen más de 800 entradas, todas `INFO`, sin errores ni pánicos. Los 5 contenedores siguen activos y no volvieron a reiniciarse.
+- **Monitorización (resultado final):** sondeo continuo de la API pública, la API por la red local y GeoServer durante **≈ 16 minutos** (01:11:52–01:27:51, 698 muestras). Desde la estabilización (01:12:21) hubo **0 fallos**, y todas las respuestas informaron la versión `4e1a35c`. Los logs de la API tienen más de 800 entradas, todas `INFO`, sin errores ni pánicos. Los 5 contenedores siguen activos y no volvieron a reiniciarse. **Despliegue dado por finalizado.**
 - **Rollback:** preparado (imagen anterior fijada por digest, disponible en GHCR y en el servidor), pero no fue necesario.
 
 ## Riesgos pendientes
@@ -185,7 +185,7 @@ El primer intento del job `imagen` compiló la imagen, pero falló al subirla (`
 1. ~~Resolver el bloqueo de facturación de GitHub Actions~~ — resuelto el 2026-12-12; el CI vuelve a ejecutarse.
 2. ~~Redesplegar la API~~ — desplegada el 2026-12-12 (ver «Publicación y despliegue»).
 3. **Activar el grafo de dependencias**, *Dependabot alerts* y *Dependabot security updates* (Settings → Code security). El archivo `.github/dependabot.yml` lo añade el PR de seguridad permanente: npm, Go, Docker y Actions, mensual y agrupado.
-4. **Proteger `master`**: exigir PR, los checks `Backend / pruebas` y `Frontend / verificacion`, y bloquear force-push y borrado. Encaja con el flujo actual de una rama y un PR por bloque.
+4. **Proteger `master`**: exigir PR, los checks obligatorios `pruebas` (workflow Backend) y `verificacion` (workflow Frontend), ambos con origen GitHub Actions, y bloquear force-push y borrado. Encaja con el flujo actual de una rama y un PR por bloque. Los dos checks se ejecutan en **todos** los PR, sin filtros de rutas, así que no bloquean PR de solo documentación, solo frontend, solo backend ni de Dependabot.
 5. **Activar secret scanning y push protection** (gratis en repositorios públicos).
 6. ~~CI del frontend y `govulncheck` en el backend~~ — añadidos en el PR de seguridad permanente.
 7. ~~Fijar por SHA las acciones~~ — hecho en el PR de seguridad permanente, que además aplica `persist-credentials: false`. Las imágenes base de Docker siguen por etiqueta y Dependabot las mantiene al día.
@@ -202,6 +202,7 @@ El primer intento del job `imagen` compiló la imagen, pero falló al subirla (`
 | `.github/dependabot.yml` | npm, Go (`/backend`), Docker (`/backend`) y GitHub Actions, con frecuencia mensual. **Agrupado** para limitar el número de PR: npm en «desarrollo», «ejecución» (menores y parches) y «mayores»; Go, Docker y Actions en un grupo cada uno; las actualizaciones de seguridad en su propio grupo «seguridad». `cooldown` de 14 días (solo versiones con dos semanas publicadas, salvo en Docker, para recibir pronto los parches de Go). React 19 queda fuera: es una migración aparte |
 | `.github/workflows/frontend.yml` (nuevo) | `npm ci`, lint, typecheck, vitest, build, `npm audit --omit=dev --audit-level=high` (bloqueante) y auditoría completa solo como aviso. Node tomado de `engines` (22.x), igual que Vercel |
 | `.github/workflows/backend.yml` | `govulncheck` v1.11.0 en el job `pruebas` (falla solo con vulnerabilidades alcanzables), ejecución semanal programada y `timeout-minutes` |
+| Disparadores | Los dos workflows se ejecutan en **todos los PR** sin filtros de rutas (≈ 1–2 min cada uno), para que sus checks puedan ser obligatorios en `master` sin dejar PR bloqueados en «Expected». El push a `master` del backend conserva el filtro `backend/**`, de modo que la imagen solo se publica cuando cambia el backend. La ejecución semanal de `govulncheck` se mantiene. Los PR de Dependabot se ejecutan con un token de solo lectura y sin secretos, y ninguno de los dos checks los necesita |
 | Ambos workflows | Acciones **fijadas por SHA** con la versión en un comentario; `permissions: contents: read` a nivel global; `packages: write` solo en el job `imagen`; `persist-credentials: false` en `checkout` |
 | `eslint.config.js` | Ignora `asets/`, `simbologia_mapa_web/`, `arte/` y `coverage/`, que son material local no versionado |
 | `backend/README.md` | La IP privada del ejemplo de `DATABASE_URL` se sustituye por un marcador. La IP sigue en el historial de git; es una dirección privada no enrutable, así que el riesgo es bajo |

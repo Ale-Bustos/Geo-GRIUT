@@ -1,12 +1,12 @@
-# Frontend: lint, tipos, pruebas, compilación y auditoría de dependencias en cada PR y push a master
+# Frontend: lint, tipos, pruebas, compilación y auditoría de dependencias en cada PR y push a master.
+# Sin filtros de rutas: el check `verificacion` es obligatorio en master y debe aparecer en todos los PR
+# (un check requerido que no se ejecuta deja el PR bloqueado en «Expected»). Cuesta ≈ 1 min.
 name: Frontend
 
 on:
   pull_request:
-    paths-ignore: ['backend/**', 'docs/**', '**/*.md']
   push:
     branches: [master]
-    paths-ignore: ['backend/**', 'docs/**', '**/*.md']
 
 permissions:
   contents: read
